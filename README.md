@@ -1,11 +1,48 @@
-<div align="center">
+# منصة الكشاف التونسي — Scouts Tunisia
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+منصة ويب تقدمية (PWA) متكاملة متعددة الأفواج (Multi-Tenant) لإدارة الأفواج الكشفية التونسية باللغة العربية الكاملة (RTL)، مبنية باستخدام **React + TypeScript + Vite + Express + Firebase (Authentication, Cloud Firestore, Cloud Storage)**.
 
-  <h1>Built with AI Studio</h2>
+---
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+## 1. المتطلبات الأساسية
+- Node.js 20+
+- مشروع Firebase (Authentication عبر Google + Cloud Firestore + Cloud Storage)
+- ملف إعداد Firebase في `firebase-applet-config.json`
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+---
 
-</div>
+## 2. البنية الأمنية وعزل الأفواج في Firebase
+- تُدار قواعد العزل الصارم بين الأفواج (`troop_id`) في `firestore.rules` و`storage.rules`.
+- كل فوج يملك مساحته المستقلة تحت `/troops/{troopId}/*` ولا يمتلك المدير العام للمنصة (`Super Admin`) وصولاً تلقائياً إلى محتوى الأفواج أو أموالها أو محادثاتها.
+- المعاملات المالية والاشتراكات محصورة بدور أمين المال ومساعد أمين المال، وموافقات الأولياء بالكاتب العام.
+
+---
+
+## 3. التثبيت والتشغيل المحلي
+
+```bash
+npm install
+npm run dev
+```
+
+- يتم تسجيل الدخول عبر حساب Google (`Sign In with Google`).
+- المدير العام المؤسس للمنصة (`rabaouiazmi@gmail.com`) يدخل مباشرة إلى لوحة إدارة الأفواج لإنشاء الأفواج وتعيين قائد الفوج الأول.
+- يمكن للقادة الجدد الدخول تلقائياً عند تطابق بريدهم الإلكتروني مع الدعوة، أو ربط حساب Google مرة واحدة عبر اسم المستخدم ورمز التفعيل (PIN) من 6 أرقام.
+
+---
+
+## 4. إضافة الشعار الرسمي للكشافة التونسية
+
+ضع ملف الشعار الرسمي المعتمد بصيغة PNG في المسار التالي:
+`public/official-logo.png`
+
+وسيظهر تلقائياً في شاشة تسجيل الدخول، الشريط الجانبي، والتقارير.
+
+---
+
+## 5. البناء والنشر للإنتاج
+
+```bash
+npm run build
+npm start
+```

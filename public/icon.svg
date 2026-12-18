@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#146C43"/>
+  <rect x="64" y="64" width="384" height="384" rx="84" fill="none" stroke="#EA580C" stroke-width="14" opacity="0.9"/>
+  <text x="256" y="290" text-anchor="middle" fill="#FFFFFF" font-family="Cairo, Arial, sans-serif" font-size="168" font-weight="700">كت</text>
+</svg>

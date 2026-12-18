@@ -1,0 +1,1235 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 4.1: Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Core Primitives (Phase 3) ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'rabaouiazmi@gmail.com';
+    }
+
+    function isSuperAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/platform_admins/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/platform_admins/$(request.auth.uid)).data.is_active == true
+      );
+    }
+
+    function isValidRole(role) {
+      return role in [
+        'troop_leader',
+        'deputy_leader',
+        'general_secretary',
+        'treasurer',
+        'assistant_treasurer',
+        'team_leader',
+        'assistant_team_leader',
+        'quartermaster'
+      ];
+    }
+
+    function isTroopActive(troopId) {
+      return exists(/databases/$(database)/documents/troops/$(troopId)) &&
+        get(/databases/$(database)/documents/troops/$(troopId)).data.status == 'active';
+    }
+
+    function leaderDoc(troopId) {
+      return get(/databases/$(database)/documents/troops/$(troopId)/leaders/$(request.auth.uid));
+    }
+
+    function isTroopMemberAllowSuspended(troopId) {
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/troops/$(troopId)/leaders/$(request.auth.uid)) &&
+        leaderDoc(troopId).data.is_active == true;
+    }
+
+    function isTroopMember(troopId) {
+      return isTroopMemberAllowSuspended(troopId) && isTroopActive(troopId);
+    }
+
+    function troopRole(troopId) {
+      return leaderDoc(troopId).data.role;
+    }
+
+    function isTroopCommander(troopId) {
+      return isTroopMember(troopId) && troopRole(troopId) in ['troop_leader', 'deputy_leader'];
+    }
+
+    function isTroopFinanceOfficer(troopId) {
+      return isTroopMember(troopId) && troopRole(troopId) in ['treasurer', 'assistant_treasurer'];
+    }
+
+    function isGeneralSecretary(troopId) {
+      return isTroopMember(troopId) && troopRole(troopId) == 'general_secretary';
+    }
+
+    function hasSectionPerm(troopId, section, permKey) {
+      return isTroopCommander(troopId) || (
+        isTroopMember(troopId) &&
+        exists(/databases/$(database)/documents/troops/$(troopId)/permissions/$(request.auth.uid)) &&
+        section in get(/databases/$(database)/documents/troops/$(troopId)/permissions/$(request.auth.uid)).data.matrix &&
+        permKey in get(/databases/$(database)/documents/troops/$(troopId)/permissions/$(request.auth.uid)).data.matrix[section] &&
+        get(/databases/$(database)/documents/troops/$(troopId)/permissions/$(request.auth.uid)).data.matrix[section][permKey] == true
+      );
+    }
+
+    // --- Validation Blueprints (Pillar 2) ---
+    function isValidPlatformAdmin(data, adminId) {
+      return data.keys().hasAll(['user_id', 'email', 'full_name', 'is_active', 'created_at']) &&
+        data.keys().hasOnly(['user_id', 'email', 'full_name', 'is_active', 'created_at']) &&
+        isValidId(data.user_id) && data.user_id == adminId &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.full_name is string && data.full_name.size() >= 1 && data.full_name.size() <= 120 &&
+        data.is_active is bool &&
+        data.created_at is timestamp;
+    }
+
+    function isValidUserLink(data, userId) {
+      return data.keys().hasAll(['uid', 'troop_id', 'role', 'is_active', 'created_at', 'updated_at']) &&
+        data.keys().hasOnly(['uid', 'troop_id', 'role', 'is_active', 'invite_id', 'created_at', 'updated_at']) &&
+        isValidId(data.uid) && data.uid == userId &&
+        isValidId(data.troop_id) &&
+        isValidRole(data.role) &&
+        data.is_active is bool &&
+        (!('invite_id' in data) || (data.invite_id is string && data.invite_id.size() <= 128)) &&
+        data.created_at is timestamp &&
+        data.updated_at is timestamp;
+    }
+
+    function isValidInvite(data, inviteId) {
+      return data.keys().hasAll(['id', 'troop_id', 'troop_name', 'username', 'role', 'claimed', 'created_by', 'created_at', 'updated_at']) &&
+        data.keys().hasOnly(['id', 'troop_id', 'troop_name', 'email', 'username', 'first_name', 'last_name', 'role', 'pin_hash', 'claimed', 'claimed_by', 'created_by', 'created_at', 'updated_at']) &&
+        isValidId(data.id) && data.id == inviteId &&
+        isValidId(data.troop_id) &&
+        data.troop_name is string && data.troop_name.size() >= 1 && data.troop_name.size() <= 120 &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
+        data.username is string && data.username.size() >= 3 && data.username.size() <= 32 && data.username.matches('^[a-z0-9_.-]+$') &&
+        (!('first_name' in data) || (data.first_name is string && data.first_name.size() <= 80)) &&
+        (!('last_name' in data) || (data.last_name is string && data.last_name.size() <= 80)) &&
+        isValidRole(data.role) &&
+        (!('pin_hash' in data) || (data.pin_hash is string && data.pin_hash.size() <= 128)) &&
+        data.claimed is bool &&
+        (!('claimed_by' in data) || (data.claimed_by is string && data.claimed_by.size() <= 128)) &&
+        isValidId(data.created_by) &&
+        data.created_at is timestamp &&
+        data.updated_at is timestamp;
+    }
+
+    function isValidPinInvite(data) {
+      return data.keys().hasAll(['invite_id', 'troop_id', 'troop_name', 'username', 'role', 'claimed', 'created_by', 'created_at', 'updated_at']) &&
+        data.keys().hasOnly(['invite_id', 'troop_id', 'troop_name', 'username', 'first_name', 'last_name', 'role', 'claimed', 'created_by', 'created_at', 'updated_at']) &&
+        isValidId(data.invite_id) &&
+        isValidId(data.troop_id) &&
+        data.troop_name is string && data.troop_name.size() >= 1 && data.troop_name.size() <= 120 &&
+        data.username is string && data.username.size() >= 3 && data.username.size() <= 32 &&
+        (!('first_name' in data) || (data.first_name is string && data.first_name.size() <= 80)) &&
+        (!('last_name' in data) || (data.last_name is string && data.last_name.size() <= 80)) &&
+        isValidRole(data.role) &&
+        data.claimed is bool &&
+        isValidId(data.created_by) &&
+        data.created_at is timestamp &&
+        data.updated_at is timestamp;
+    }
+
+    function isValidTroop(data, troopId) {
+      return data.keys().hasAll(['id', 'name', 'code', 'status', 'storage_quota_bytes', 'used_bytes', 'file_count', 'subscription_plan', 'leaders_count', 'members_count', 'created_by', 'created_at', 'updated_at']) &&
+        data.keys().hasOnly(['id', 'name', 'code', 'region', 'city', 'status', 'storage_quota_bytes', 'used_bytes', 'file_count', 'subscription_plan', 'leaders_count', 'members_count', 'logo_url', 'created_by', 'created_at', 'updated_at']) &&
+        isValidId(data.id) && data.id == troopId &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+        data.code is string && data.code.size() >= 2 && data.code.size() <= 40 && data.code.matches('^[A-Z0-9_\\-]+$') &&
+        (!('region' in data) || (data.region is string && data.region.size() <= 80)) &&
+        (!('city' in data) || (data.city is string && data.city.size() <= 80)) &&
+        data.status in ['active', 'suspended'] &&
+        data.storage_quota_bytes is number && data.storage_quota_bytes >= 0 &&
+        data.used_bytes is number && data.used_bytes >= 0 &&
+        data.file_count is number && data.file_count >= 0 &&
+        data.subscription_plan in ['standard', 'pro', 'enterprise'] &&
+        data.leaders_count is number && data.leaders_count >= 0 &&
+        data.members_count is number && data.members_count >= 0 &&
+        (!('logo_url' in data) || (data.logo_url is string && data.logo_url.size() <= 500)) &&
+        isValidId(data.created_by) &&
+        data.created_at is timestamp &&
+        data.updated_at is timestamp;
+    }
+
+    function isValidLeaderPublic(data, troopId, leaderId) {
+      return data.keys().hasAll(['id', 'troop_id', 'username', 'role', 'is_active', 'profile_completed', 'created_at', 'updated_at']) &&
+        data.keys().hasOnly(['id', 'troop_id', 'username', 'first_name', 'last_name', 'role', 'is_active', 'profile_completed', 'invite_id', 'created_at', 'updated_at']) &&
+        isValidId(data.id) && data.id == leaderId &&
+        isValidId(data.troop_id) && data.troop_id == troopId &&
+        data.username is string && data.username.size() >= 3 && data.username.size() <= 32 &&
+        (!('first_name' in data) || (data.first_name is string && data.first_name.size() <= 80)) &&
+        (!('last_name' in data) || (data.last_name is string && data.last_name.size() <= 80)) &&
+        isValidRole(data.role) &&
+        data.is_active is bool &&
+        data.profile_completed is bool &&
+        (!('invite_id' in data) || (data.invite_id is string && data.invite_id.size() <= 128)) &&
+        data.created_at is timestamp &&
+        data.updated_at is timestamp;
+    }
+
+    function isValidLeaderPrivate(data, troopId, leaderId) {
+      return data.keys().hasAll(['id', 'troop_id', 'updated_at']) &&
+        data.keys().hasOnly(['id', 'troop_id', 'email', 'phone', 'national_id', 'birth_date', 'address', 'updated_at']) &&
+        isValidId(data.id) && data.id == leaderId &&
+        isValidId(data.troop_id) && data.troop_id == troopId &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 32)) &&
+        (!('national_id' in data) || (data.national_id is string && data.national_id.size() <= 32)) &&
+        (!('birth_date' in data) || (data.birth_date is string && data.birth_date.size() <= 20)) &&
+        (!('address' in data) || (data.address is string && data.address.size() <= 240)) &&
+        data.updated_at is timestamp;
+    }
+
+    function isValidPermissionMatrix(data, troopId, userId) {
+      return data.keys().hasAll(['id', 'troop_id', 'user_id', 'matrix', 'updated_by', 'updated_at']) &&
+        data.keys().hasOnly(['id', 'troop_id', 'user_id', 'matrix', 'updated_by', 'updated_at']) &&
+        isValidId(data.id) && data.id == userId &&
+        isValidId(data.troop_id) && data.troop_id == troopId &&
+        isValidId(data.user_id) && data.user_id == userId &&
+        data.matrix is map &&
+        isValidId(data.updated_by) &&
+        data.updated_at is timestamp;
+    }
+
+    function isValidTeam(data, troopId, teamId) {
+      return data.keys().hasAll(['id', 'troop_id', 'name', 'is_archived', 'created_at', 'updated_at']) &&
+        data.keys().hasOnly(['id', 'troop_id', 'name', 'age_group', 'leader_id', 'assistant_leader_id', 'is_archived', 'archived_at', 'created_at', 'updated_at']) &&
+        isValidId(data.id) && data.id == teamId &&
+        isValidId(data.troop_id) && data.troop_id == troopId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        (!('age_group' in data) || (data.age_group is string && data.age_group.size() <= 60)) &&
+        (!('leader_id' in data) || (data.leader_id is string && data.leader_id.size() <= 128)) &&
+        (!('assistant_leader_id' in data) || (data.assistant_leader_id is string && data.assistant_leader_id.size() <= 128)) &&
+        data.is_archived is bool &&
+        (!('archived_at' in data) || (data.archived_at is string && data.archived_at.size() <= 40)) &&
+        data.created_at is timestamp &&
+        data.updated_at is timestamp;
+    }
+
+    function isValidMember(data, troopId, memberId) {
+      return data.keys().hasAll(['id', 'troop_id', 'first_name', 'last_name', 'joined_scouts_at', 'status', 'created_at', 'updated_at']) &&
+        data.keys().hasOnly(['id', 'troop_id', 'team_id', 'first_name', 'last_name', 'birth_date', 'phone', 'guardian_name', 'guardian_phone', 'joined_scouts_at', 'private_notes', 'status', 'created_at', 'updated_at']) &&
+        isValidId(data.id) && data.id == memberId &&
+        isValidId(data.troop_id) && data.troop_id == troopId &&
+        (!('team_id' in data) || (data.team_id is string && data.team_id.size() <= 128)) &&
+        data.first_name is string && data.first_name.size() >= 1 && data.first_name.size() <= 80 &&
+        data.last_name is string && data.last_name.size() >= 1 && data.last_name.size() <= 80 &&
+        (!('birth_date' in data) || (data.birth_date is string && data.birth_date.size() <= 20)) &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 32)) &&
+        (!('guardian_name' in data) || (data.guardian_name is string && data.guardian_name.size() <= 120)) &&
+        (!('guardian_phone' in data) || (data.guardian_phone is string && data.guardian_phone.size() <= 32)) &&
+        data.joined_scouts_at is string && data.joined_scouts_at.size() <= 20 &&
+        (!('private_notes' in data) || (data.private_notes is string && data.private_notes.size() <= 1000)) &&
+        data.status in ['active', 'inactive', 'archived'] &&
+        data.created_at is timestamp &&
+        data.updated_at is timestamp;
+    }
+
+    function isValidTeamHistory(data, troopId, historyId) {
+      return data.keys().hasAll(['id', 'troop_id', 'member_id', 'team_id', 'joined_at', 'created_at']) &&
+        data.keys().hasOnly(['id', 'troop_id', 'member_id', 'team_id', 'team_name', 'joined_at', 'left_at', 'created_at']) &&
+        isValidId(data.id) && data.id == historyId &&
+        isValidId(data.troop_id) && data.troop_id == troopId &&
+        isValidId(data.member_id) &&
+        isValidId(data.team_id) &&
+        (!('team_name' in data) || (data.team_name is string && data.team_name.size() <= 120)) &&
+        data.joined_at is string && data.joined_at.size() <= 20 &&
+        (!('left_at' in data) || (data.left_at is string && data.left_at.size() <= 20)) &&
+        data.created_at is timestamp;
+    }
+
+    function isValidEvaluation(data, troopId, evalId) {
+      return data.keys().hasAll(['id', 'troop_id', 'member_id', 'score', 'category', 'comment', 'is_private', 'recorded_by', 'created_at']) &&
+        data.keys().hasOnly(['id', 'troop_id', 'member_id', 'score', 'category', 'comment', 'is_private', 'recorded_by', 'created_at']) &&
+        isValidId(data.id) && data.id == evalId &&
+        isValidId(data.troop_id) && data.troop_id == troopId &&
+        isValidId(data.member_id) &&
+        data.score is number && data.score >= 0 && data.score <= 10 &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 80 &&
+        data.comment is string && data.comment.size() >= 1 && data.comment.size() <= 1000 &&
+        data.is_private is bool &&
+        isValidId(data.recorded_by) && data.recorded_by == request.auth.uid &&
+        data.created_at is timestamp;
+    }
+
+    function isValidSeason(data, troopId, seasonId) {
+      return data.keys().hasAll(['id', 'troop_id', 'name', 'start_date', 'end_date', 'subscription_fee', 'status', 'auto_created', 'created_at', 'updated_at']) &&
+        data.keys().hasOnly(['id', 'troop_id', 'name', 'start_date', 'end_date', 'subscription_fee', 'status', 'auto_created', 'created_at', 'updated_at']) &&
+        isValidId(data.id) && data.id == seasonId &&
+        isValidId(data.troop_id) && data.troop_id == troopId &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 60 &&
+        data.start_date is string && data.start_date.size() <= 20 &&
+        data.end_date is string && data.end_date.size() <= 20 &&
+        data.subscription_fee is number && data.subscription_fee >= 0 &&
+        data.status in ['upcoming', 'active', 'archived'] &&
+        data.auto_created is bool &&
+        data.created_at is timestamp &&
+        data.updated_at is timestamp;
+    }
+
+    function isValidSubscription(data, troopId, subId) {
+      return data.keys().hasAll(['id', 'troop_id', 'season_id', 'member_id', 'amount_due', 'amount_paid', 'status', 'created_at', 'updated_at']) &&
+        data.keys().hasOnly(['id', 'troop_id', 'season_id', 'member_id', 'amount_due', 'amount_paid', 'status', 'paid_at', 'created_at', 'updated_at']) &&
+        isValidId(data.id) && data.id == subId &&
+        isValidId(data.troop_id) && data.troop_id == troopId &&
+        isValidId(data.season_id) &&
+        isValidId(data.member_id) &&
+        data.amount_due is number && data.amount_due >= 0 &&
+        data.amount_paid is number && data.amount_paid >= 0 &&
+        data.status in ['paid', 'unpaid'] &&
+        (!('paid_at' in data) || (data.paid_at is string && data.paid_at.size() <= 40)) &&
+        data.created_at is timestamp &&
+        data.updated_at is timestamp;
+    }
+
+    function isValidSubscriptionPayment(data, troopId, payId) {
+      return data.keys().hasAll(['id', 'troop_id', 'subscription_id', 'season_id', 'member_id', 'amount', 'paid_at', 'recorded_by', 'created_at']) &&
+        data.keys().hasOnly(['id', 'troop_id', 'subscription_id', 'season_id', 'member_id', 'amount', 'paid_at', 'recorded_by', 'notes', 'created_at']) &&
+        isValidId(data.id) && data.id == payId &&
+        isValidId(data.troop_id) && data.troop_id == troopId &&
+        isValidId(data.subscription_id) &&
+        isValidId(data.season_id) &&
+        isValidId(data.member_id) &&
+        data.amount is number && data.amount > 0 &&
+        data.paid_at is string && data.paid_at.size() <= 20 &&
+        isValidId(data.recorded_by) && data.recorded_by == request.auth.uid &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 300)) &&
+        data.created_at is timestamp;
+    }
+
+    function isValidTransaction(data, troopId, txId) {
+      return data.keys().hasAll(['id', 'troop_id', 'type', 'category', 'amount', 'transaction_date', 'recorded_by', 'is_deleted', 'created_at', 'updated_at']) &&
+        data.keys().hasOnly(['id', 'troop_id', 'season_id', 'type', 'category', 'amount', 'transaction_date', 'description', 'reference_type', 'reference_id', 'recorded_by', 'is_deleted', 'created_at', 'updated_at']) &&
+        isValidId(data.id) && data.id == txId &&
+        isValidId(data.troop_id) && data.troop_id == troopId &&
+        (!('season_id' in data) || (data.season_id is string && data.season_id.size() <= 128)) &&
+        data.type in ['income', 'expense'] &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 80 &&
+        data.amount is number && data.amount > 0 &&
+        data.transaction_date is string && data.transaction_date.size() <= 20 &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 500)) &&
+        (!('reference_type' in data) || (data.reference_type is string && data.reference_type.size() <= 60)) &&
+        (!('reference_id' in data) || (data.reference_id is string && data.reference_id.size() <= 128)) &&
+        isValidId(data.recorded_by) && data.recorded_by == request.auth.uid &&
+        data.is_deleted is bool &&
+        data.created_at is timestamp &&
+        data.updated_at is timestamp;
+    }
+
+    function isValidActivityType(data, troopId, typeId) {
+      return data.keys().hasAll(['id', 'troop_id', 'name', 'is_active', 'created_by', 'created_at']) &&
+        data.keys().hasOnly(['id', 'troop_id', 'name', 'description', 'is_active', 'created_by', 'created_at']) &&
+        isValidId(data.id) && data.id == typeId &&
+        isValidId(data.troop_id) && data.troop_id == troopId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 240)) &&
+        data.is_active is bool &&
+        isValidId(data.created_by) &&
+        data.created_at is timestamp;
+    }
+
+    function isValidActivity(data, troopId, actId) {
+      return data.keys().hasAll(['id', 'troop_id', 'title', 'activity_date', 'expenses_amount', 'is_archived', 'created_by', 'created_at', 'updated_at']) &&
+        data.keys().hasOnly(['id', 'troop_id', 'season_id', 'team_id', 'activity_type_id', 'title', 'activity_date', 'location', 'description', 'program', 'expenses_amount', 'evaluation_summary', 'final_report', 'is_archived', 'created_by', 'created_at', 'updated_at']) &&
+        isValidId(data.id) && data.id == actId &&
+        isValidId(data.troop_id) && data.troop_id == troopId &&
+        (!('season_id' in data) || (data.season_id is string && data.season_id.size() <= 128)) &&
+        (!('team_id' in data) || (data.team_id is string && data.team_id.size() <= 128)) &&
+        (!('activity_type_id' in data) || (data.activity_type_id is string && data.activity_type_id.size() <= 128)) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+        data.activity_date is string && data.activity_date.size() <= 20 &&
+        (!('location' in data) || (data.location is string && data.location.size() <= 140)) &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 1000)) &&
+        (!('program' in data) || (data.program is string && data.program.size() <= 1500)) &&
+        data.expenses_amount is number && data.expenses_amount >= 0 &&
+        (!('evaluation_summary' in data) || (data.evaluation_summary is string && data.evaluation_summary.size() <= 500)) &&
+        (!('final_report' in data) || (data.final_report is string && data.final_report.size() <= 2000)) &&
+        data.is_archived is bool &&
+        isValidId(data.created_by) &&
+        data.created_at is timestamp &&
+        data.updated_at is timestamp;
+    }
+
+    function isValidAttendance(data, troopId, attId) {
+      return data.keys().hasAll(['id', 'troop_id', 'activity_id', 'member_id', 'status', 'recorded_by', 'created_at', 'updated_at']) &&
+        data.keys().hasOnly(['id', 'troop_id', 'season_id', 'activity_id', 'member_id', 'team_id', 'status', 'justification', 'recorded_by', 'created_at', 'updated_at']) &&
+        isValidId(data.id) && data.id == attId &&
+        isValidId(data.troop_id) && data.troop_id == troopId &&
+        (!('season_id' in data) || (data.season_id is string && data.season_id.size() <= 128)) &&
+        isValidId(data.activity_id) &&
+        isValidId(data.member_id) &&
+        (!('team_id' in data) || (data.team_id is string && data.team_id.size() <= 128)) &&
+        data.status in ['present', 'absent', 'late', 'excused'] &&
+        (!('justification' in data) || (data.justification is string && data.justification.size() <= 300)) &&
+        isValidId(data.recorded_by) && data.recorded_by == request.auth.uid &&
+        data.created_at is timestamp &&
+        data.updated_at is timestamp;
+    }
+
+    function isValidMeeting(data, troopId, meetId) {
+      return data.keys().hasAll(['id', 'troop_id', 'title', 'meeting_date', 'present_leader_ids', 'absent_leader_ids', 'is_archived', 'created_by', 'created_at']) &&
+        data.keys().hasOnly(['id', 'troop_id', 'season_id', 'title', 'meeting_date', 'meeting_time', 'location', 'agenda', 'present_leader_ids', 'absent_leader_ids', 'decisions', 'notes', 'is_archived', 'created_by', 'created_at']) &&
+        isValidId(data.id) && data.id == meetId &&
+        isValidId(data.troop_id) && data.troop_id == troopId &&
+        (!('season_id' in data) || (data.season_id is string && data.season_id.size() <= 128)) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+        data.meeting_date is string && data.meeting_date.size() <= 20 &&
+        (!('meeting_time' in data) || (data.meeting_time is string && data.meeting_time.size() <= 16)) &&
+        (!('location' in data) || (data.location is string && data.location.size() <= 140)) &&
+        (!('agenda' in data) || (data.agenda is string && data.agenda.size() <= 2000)) &&
+        data.present_leader_ids is list && data.present_leader_ids.size() <= 50 &&
+        (data.present_leader_ids.size() == 0 || data.present_leader_ids[0] is string) &&
+        data.absent_leader_ids is list && data.absent_leader_ids.size() <= 50 &&
+        (data.absent_leader_ids.size() == 0 || data.absent_leader_ids[0] is string) &&
+        (!('decisions' in data) || (data.decisions is string && data.decisions.size() <= 2000)) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 1000)) &&
+        data.is_archived is bool &&
+        isValidId(data.created_by) &&
+        data.created_at is timestamp;
+    }
+
+    function isValidProposal(data, troopId, propId) {
+      return data.keys().hasAll(['id', 'troop_id', 'title', 'options', 'status', 'created_by', 'created_at', 'updated_at']) &&
+        data.keys().hasOnly(['id', 'troop_id', 'season_id', 'title', 'description', 'options', 'status', 'created_by', 'reviewed_by', 'decision_note', 'created_at', 'updated_at']) &&
+        isValidId(data.id) && data.id == propId &&
+        isValidId(data.troop_id) && data.troop_id == troopId &&
+        (!('season_id' in data) || (data.season_id is string && data.season_id.size() <= 128)) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 1500)) &&
+        data.options is list && data.options.size() >= 2 && data.options.size() <= 10 &&
+        data.options[0] is map &&
+        data.status in ['pending_approval', 'approved', 'rejected', 'closed'] &&
+        isValidId(data.created_by) &&
+        (!('reviewed_by' in data) || (data.reviewed_by is string && data.reviewed_by.size() <= 128)) &&
+        (!('decision_note' in data) || (data.decision_note is string && data.decision_note.size() <= 500)) &&
+        data.created_at is timestamp &&
+        data.updated_at is timestamp;
+    }
+
+    function isValidVote(data, troopId, voteId) {
+      return data.keys().hasAll(['id', 'troop_id', 'proposal_id', 'option_id', 'user_id', 'created_at']) &&
+        data.keys().hasOnly(['id', 'troop_id', 'proposal_id', 'option_id', 'user_id', 'created_at']) &&
+        isValidId(data.id) && data.id == voteId &&
+        isValidId(data.troop_id) && data.troop_id == troopId &&
+        isValidId(data.proposal_id) &&
+        isValidId(data.option_id) &&
+        isValidId(data.user_id) && data.user_id == request.auth.uid &&
+        data.created_at is timestamp;
+    }
+
+    function isValidComment(data, troopId, commentId) {
+      return data.keys().hasAll(['id', 'troop_id', 'user_id', 'body', 'created_at']) &&
+        data.keys().hasOnly(['id', 'troop_id', 'proposal_id', 'activity_id', 'user_id', 'body', 'created_at']) &&
+        isValidId(data.id) && data.id == commentId &&
+        isValidId(data.troop_id) && data.troop_id == troopId &&
+        (!('proposal_id' in data) || (data.proposal_id is string && data.proposal_id.size() <= 128)) &&
+        (!('activity_id' in data) || (data.activity_id is string && data.activity_id.size() <= 128)) &&
+        isValidId(data.user_id) && data.user_id == request.auth.uid &&
+        data.body is string && data.body.size() >= 1 && data.body.size() <= 1000 &&
+        data.created_at is timestamp;
+    }
+
+    function isValidConversation(data, troopId, convId) {
+      return data.keys().hasAll(['id', 'troop_id', 'type', 'title', 'participant_ids', 'created_by', 'created_at']) &&
+        data.keys().hasOnly(['id', 'troop_id', 'type', 'title', 'participant_ids', 'created_by', 'created_at']) &&
+        isValidId(data.id) && data.id == convId &&
+        isValidId(data.troop_id) && data.troop_id == troopId &&
+        data.type in ['group', 'direct'] &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.participant_ids is list && data.participant_ids.size() <= 10 &&
+        (data.participant_ids.size() == 0 || data.participant_ids[0] is string) &&
+        isValidId(data.created_by) && data.created_by == request.auth.uid &&
+        data.created_at is timestamp;
+    }
+
+    function isValidMessage(data, troopId, msgId) {
+      return data.keys().hasAll(['id', 'troop_id', 'conversation_id', 'sender_id', 'body', 'created_at']) &&
+        data.keys().hasOnly(['id', 'troop_id', 'conversation_id', 'sender_id', 'body', 'created_at']) &&
+        isValidId(data.id) && data.id == msgId &&
+        isValidId(data.troop_id) && data.troop_id == troopId &&
+        isValidId(data.conversation_id) &&
+        isValidId(data.sender_id) && data.sender_id == request.auth.uid &&
+        data.body is string && data.body.size() >= 1 && data.body.size() <= 2000 &&
+        data.created_at is timestamp;
+    }
+
+    function isValidTask(data, troopId, taskId) {
+      return data.keys().hasAll(['id', 'troop_id', 'task_number', 'title', 'ordered_by', 'assigned_to', 'issued_date', 'status', 'created_at', 'updated_at']) &&
+        data.keys().hasOnly(['id', 'troop_id', 'season_id', 'task_number', 'title', 'description', 'ordered_by', 'drafted_by', 'approved_by', 'assigned_to', 'issued_date', 'due_date', 'status', 'completion_report', 'created_at', 'updated_at']) &&
+        isValidId(data.id) && data.id == taskId &&
+        isValidId(data.troop_id) && data.troop_id == troopId &&
+        (!('season_id' in data) || (data.season_id is string && data.season_id.size() <= 128)) &&
+        data.task_number is string && data.task_number.size() >= 1 && data.task_number.size() <= 40 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 2000)) &&
+        isValidId(data.ordered_by) &&
+        (!('drafted_by' in data) || (data.drafted_by is string && data.drafted_by.size() <= 128)) &&
+        (!('approved_by' in data) || (data.approved_by is string && data.approved_by.size() <= 128)) &&
+        isValidId(data.assigned_to) &&
+        data.issued_date is string && data.issued_date.size() <= 20 &&
+        (!('due_date' in data) || (data.due_date is string && data.due_date.size() <= 20)) &&
+        data.status in ['requested', 'pending_approval', 'published', 'in_progress', 'completed', 'cancelled'] &&
+        (!('completion_report' in data) || (data.completion_report is string && data.completion_report.size() <= 2000)) &&
+        data.created_at is timestamp &&
+        data.updated_at is timestamp;
+    }
+
+    function isValidInventoryItem(data, troopId, itemId) {
+      return data.keys().hasAll(['id', 'troop_id', 'name', 'category', 'quantity', 'available_quantity', 'condition', 'is_archived', 'created_by', 'created_at', 'updated_at']) &&
+        data.keys().hasOnly(['id', 'troop_id', 'name', 'category', 'quantity', 'available_quantity', 'condition', 'storage_location', 'notes', 'is_archived', 'created_by', 'created_at', 'updated_at']) &&
+        isValidId(data.id) && data.id == itemId &&
+        isValidId(data.troop_id) && data.troop_id == troopId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.category in ['tents', 'scout_gear', 'uniforms', 'badges', 'tools_supplies', 'other'] &&
+        data.quantity is number && data.quantity >= 0 &&
+        data.available_quantity is number && data.available_quantity >= 0 &&
+        data.condition in ['excellent', 'good', 'fair', 'damaged', 'lost'] &&
+        (!('storage_location' in data) || (data.storage_location is string && data.storage_location.size() <= 120)) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+        data.is_archived is bool &&
+        isValidId(data.created_by) &&
+        data.created_at is timestamp &&
+        data.updated_at is timestamp;
+    }
+
+    function isValidInventoryMovement(data, troopId, movId) {
+      return data.keys().hasAll(['id', 'troop_id', 'item_id', 'movement_type', 'quantity_delta', 'recorded_by', 'created_at']) &&
+        data.keys().hasOnly(['id', 'troop_id', 'item_id', 'movement_type', 'quantity_delta', 'borrower_name', 'notes', 'recorded_by', 'created_at']) &&
+        isValidId(data.id) && data.id == movId &&
+        isValidId(data.troop_id) && data.troop_id == troopId &&
+        isValidId(data.item_id) &&
+        data.movement_type in ['addition', 'adjustment', 'shortage', 'damage', 'loan', 'return'] &&
+        data.quantity_delta is number && data.quantity_delta > 0 &&
+        (!('borrower_name' in data) || (data.borrower_name is string && data.borrower_name.size() <= 120)) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+        isValidId(data.recorded_by) && data.recorded_by == request.auth.uid &&
+        data.created_at is timestamp;
+    }
+
+    function isValidTrip(data, troopId, tripId) {
+      return data.keys().hasAll(['id', 'troop_id', 'title', 'start_date', 'end_date', 'budget', 'expenses', 'is_archived', 'created_by', 'created_at']) &&
+        data.keys().hasOnly(['id', 'troop_id', 'season_id', 'title', 'start_date', 'end_date', 'location', 'program', 'budget', 'expenses', 'final_report', 'is_archived', 'created_by', 'created_at']) &&
+        isValidId(data.id) && data.id == tripId &&
+        isValidId(data.troop_id) && data.troop_id == troopId &&
+        (!('season_id' in data) || (data.season_id is string && data.season_id.size() <= 128)) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+        data.start_date is string && data.start_date.size() <= 20 &&
+        data.end_date is string && data.end_date.size() <= 20 &&
+        (!('location' in data) || (data.location is string && data.location.size() <= 140)) &&
+        (!('program' in data) || (data.program is string && data.program.size() <= 1500)) &&
+        data.budget is number && data.budget >= 0 &&
+        data.expenses is number && data.expenses >= 0 &&
+        (!('final_report' in data) || (data.final_report is string && data.final_report.size() <= 2000)) &&
+        data.is_archived is bool &&
+        isValidId(data.created_by) &&
+        data.created_at is timestamp;
+    }
+
+    function isValidGuardianConsent(data, troopId, consentId) {
+      return data.keys().hasAll(['id', 'troop_id', 'trip_id', 'member_id', 'status', 'recorded_by', 'updated_at']) &&
+        data.keys().hasOnly(['id', 'troop_id', 'trip_id', 'member_id', 'status', 'notes', 'recorded_by', 'updated_at']) &&
+        isValidId(data.id) && data.id == consentId &&
+        isValidId(data.troop_id) && data.troop_id == troopId &&
+        isValidId(data.trip_id) &&
+        isValidId(data.member_id) &&
+        data.status in ['pending', 'approved', 'declined'] &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 300)) &&
+        isValidId(data.recorded_by) && data.recorded_by == request.auth.uid &&
+        data.updated_at is timestamp;
+    }
+
+    function isValidDocumentRecord(data, troopId, docId) {
+      return data.keys().hasAll(['id', 'troop_id', 'serial_number', 'title', 'doc_type', 'document_date', 'status', 'storage_path', 'file_name', 'mime_type', 'file_size_bytes', 'created_by', 'created_at', 'updated_at']) &&
+        data.keys().hasOnly(['id', 'troop_id', 'season_id', 'serial_number', 'title', 'doc_type', 'document_date', 'status', 'storage_path', 'download_url', 'file_name', 'mime_type', 'file_size_bytes', 'notes', 'created_by', 'approved_by', 'created_at', 'updated_at']) &&
+        isValidId(data.id) && data.id == docId &&
+        isValidId(data.troop_id) && data.troop_id == troopId &&
+        (!('season_id' in data) || (data.season_id is string && data.season_id.size() <= 128)) &&
+        data.serial_number is string && data.serial_number.size() >= 1 && data.serial_number.size() <= 40 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.doc_type in ['summons', 'minutes', 'authorization', 'circular', 'correspondence', 'other'] &&
+        data.document_date is string && data.document_date.size() <= 20 &&
+        data.status in ['pending_approval', 'approved', 'rejected', 'archived'] &&
+        data.storage_path is string && data.storage_path.size() >= 1 && data.storage_path.size() <= 300 &&
+        (!('download_url' in data) || (data.download_url is string && data.download_url.size() <= 1000)) &&
+        data.file_name is string && data.file_name.size() >= 1 && data.file_name.size() <= 160 &&
+        data.mime_type is string && data.mime_type.size() >= 1 && data.mime_type.size() <= 80 &&
+        data.file_size_bytes is number && data.file_size_bytes >= 0 &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+        isValidId(data.created_by) &&
+        (!('approved_by' in data) || (data.approved_by is string && data.approved_by.size() <= 128)) &&
+        data.created_at is timestamp &&
+        data.updated_at is timestamp;
+    }
+
+    function isValidNotification(data, troopId, notifId) {
+      return data.keys().hasAll(['id', 'troop_id', 'user_id', 'category', 'title', 'body', 'is_read', 'created_at']) &&
+        data.keys().hasOnly(['id', 'troop_id', 'user_id', 'category', 'title', 'body', 'link_section', 'is_read', 'created_at']) &&
+        isValidId(data.id) && data.id == notifId &&
+        isValidId(data.troop_id) && data.troop_id == troopId &&
+        isValidId(data.user_id) &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 40 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+        data.body is string && data.body.size() >= 1 && data.body.size() <= 500 &&
+        (!('link_section' in data) || (data.link_section is string && data.link_section.size() <= 40)) &&
+        data.is_read is bool &&
+        data.created_at is timestamp;
+    }
+
+    function isValidNotificationPref(data, troopId, userId) {
+      return data.keys().hasAll(['user_id', 'troop_id', 'proposals_enabled', 'activities_enabled', 'messages_enabled', 'tasks_enabled', 'accounts_enabled', 'finance_enabled', 'push_enabled', 'updated_at']) &&
+        data.keys().hasOnly(['user_id', 'troop_id', 'proposals_enabled', 'activities_enabled', 'messages_enabled', 'tasks_enabled', 'accounts_enabled', 'finance_enabled', 'push_enabled', 'updated_at']) &&
+        isValidId(data.user_id) && data.user_id == userId &&
+        isValidId(data.troop_id) && data.troop_id == troopId &&
+        data.proposals_enabled is bool &&
+        data.activities_enabled is bool &&
+        data.messages_enabled is bool &&
+        data.tasks_enabled is bool &&
+        data.accounts_enabled is bool &&
+        data.finance_enabled is bool &&
+        data.push_enabled is bool &&
+        data.updated_at is timestamp;
+    }
+
+    function isValidAuditLog(data, troopId, logId) {
+      return data.keys().hasAll(['id', 'troop_id', 'actor_id', 'actor_name', 'action', 'section', 'created_at']) &&
+        data.keys().hasOnly(['id', 'troop_id', 'actor_id', 'actor_name', 'action', 'section', 'record_id', 'details', 'created_at']) &&
+        isValidId(data.id) && data.id == logId &&
+        isValidId(data.troop_id) && data.troop_id == troopId &&
+        isValidId(data.actor_id) && data.actor_id == request.auth.uid &&
+        data.actor_name is string && data.actor_name.size() >= 1 && data.actor_name.size() <= 120 &&
+        data.action is string && data.action.size() >= 1 && data.action.size() <= 60 &&
+        data.section is string && data.section.size() >= 1 && data.section.size() <= 60 &&
+        (!('record_id' in data) || (data.record_id is string && data.record_id.size() <= 128)) &&
+        (!('details' in data) || (data.details is string && data.details.size() <= 500)) &&
+        data.created_at is timestamp;
+    }
+
+    function isValidBackupSnapshot(data, troopId, backupId) {
+      return data.keys().hasAll(['id', 'troop_id', 'storage_path', 'file_size_bytes', 'retention_until', 'created_by', 'created_at']) &&
+        data.keys().hasOnly(['id', 'troop_id', 'storage_path', 'download_url', 'file_size_bytes', 'retention_until', 'created_by', 'created_at']) &&
+        isValidId(data.id) && data.id == backupId &&
+        isValidId(data.troop_id) && data.troop_id == troopId &&
+        data.storage_path is string && data.storage_path.size() >= 1 && data.storage_path.size() <= 300 &&
+        (!('download_url' in data) || (data.download_url is string && data.download_url.size() <= 1000)) &&
+        data.file_size_bytes is number && data.file_size_bytes >= 0 &&
+        data.retention_until is string && data.retention_until.size() <= 40 &&
+        isValidId(data.created_by) && data.created_by == request.auth.uid &&
+        data.created_at is timestamp;
+    }
+
+    // --- Top-Level Collections ---
+    match /test/connection {
+      allow get: if isSignedIn();
+    }
+
+    match /platform_admins/{adminId} {
+      allow get: if isValidId(adminId) && (isSuperAdmin() || (isVerifiedUser() && request.auth.uid == adminId));
+      allow list: if isSuperAdmin() && resource.data.is_active is bool;
+      allow create: if isValidId(adminId) && isBootstrappedAdmin() &&
+        isValidPlatformAdmin(incoming(), adminId) &&
+        incoming().created_at == request.time;
+      allow update: if isValidId(adminId) && isBootstrappedAdmin() &&
+        isValidPlatformAdmin(incoming(), adminId) &&
+        incoming().created_at == existing().created_at &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['full_name', 'is_active']);
+    }
+
+    match /user_links/{userId} {
+      allow get: if isValidId(userId) && isVerifiedUser() && (request.auth.uid == userId || isSuperAdmin());
+      allow list: if false;
+      allow create: if isValidId(userId) && isVerifiedUser() &&
+        isValidUserLink(incoming(), userId) &&
+        incoming().created_at == request.time &&
+        incoming().updated_at == request.time &&
+        request.auth.uid == userId &&
+        'invite_id' in incoming() &&
+        isValidId(incoming().invite_id) &&
+        exists(/databases/$(database)/documents/invites/$(incoming().invite_id)) &&
+        get(/databases/$(database)/documents/invites/$(incoming().invite_id)).data.claimed == false &&
+        get(/databases/$(database)/documents/invites/$(incoming().invite_id)).data.troop_id == incoming().troop_id &&
+        get(/databases/$(database)/documents/invites/$(incoming().invite_id)).data.role == incoming().role &&
+        getAfter(/databases/$(database)/documents/invites/$(incoming().invite_id)).data.claimed == true;
+      allow update: if isValidId(userId) && isVerifiedUser() &&
+        isValidUserLink(incoming(), userId) &&
+        incoming().created_at == existing().created_at &&
+        incoming().updated_at == request.time &&
+        incoming().uid == existing().uid &&
+        incoming().troop_id == existing().troop_id &&
+        isTroopCommander(existing().troop_id) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['role', 'is_active', 'updated_at']);
+    }
+
+    match /invites/{inviteId} {
+      allow get: if isValidId(inviteId) && isVerifiedUser() && (
+        isSuperAdmin() ||
+        ('email' in existing() && existing().email != '' && existing().email == request.auth.token.email) ||
+        isTroopCommander(existing().troop_id)
+      );
+      allow list: if isVerifiedUser() && (
+        (isSuperAdmin() && resource.data.claimed is bool) ||
+        (resource.data.email == request.auth.token.email && resource.data.claimed == false) ||
+        (isTroopCommander(resource.data.troop_id) && resource.data.claimed is bool)
+      );
+      allow create: if isValidId(inviteId) && isVerifiedUser() &&
+        isValidInvite(incoming(), inviteId) &&
+        incoming().created_by == request.auth.uid &&
+        incoming().claimed == false &&
+        incoming().created_at == request.time &&
+        incoming().updated_at == request.time &&
+        exists(/databases/$(database)/documents/troops/$(incoming().troop_id)) &&
+        (isSuperAdmin() || isTroopCommander(incoming().troop_id));
+      allow update: if isValidId(inviteId) && isVerifiedUser() &&
+        isValidInvite(incoming(), inviteId) &&
+        incoming().created_at == existing().created_at &&
+        incoming().updated_at == request.time &&
+        incoming().id == existing().id &&
+        incoming().troop_id == existing().troop_id &&
+        incoming().role == existing().role &&
+        incoming().created_by == existing().created_by &&
+        (
+          (
+            existing().claimed == false &&
+            incoming().claimed == true &&
+            incoming().claimed_by == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['claimed', 'claimed_by', 'updated_at']) &&
+            existsAfter(/databases/$(database)/documents/troops/$(existing().troop_id)/leaders/$(request.auth.uid)) &&
+            (
+              ('email' in existing() && existing().email != '' && existing().email == request.auth.token.email) ||
+              (
+                'pin_hash' in existing() &&
+                existing().pin_hash != '' &&
+                exists(/databases/$(database)/documents/pin_invites/$(existing().pin_hash)) &&
+                getAfter(/databases/$(database)/documents/pin_invites/$(existing().pin_hash)).data.claimed == true
+              )
+            )
+          ) ||
+          (
+            isTroopCommander(existing().troop_id) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['claimed', 'updated_at'])
+          )
+        );
+    }
+
+    match /pin_invites/{pinHash} {
+      allow get: if isValidId(pinHash) && isVerifiedUser() && resource != null && resource.data.claimed == false;
+      allow list: if false;
+      allow create: if isValidId(pinHash) && isVerifiedUser() &&
+        isValidPinInvite(incoming()) &&
+        incoming().created_by == request.auth.uid &&
+        incoming().claimed == false &&
+        incoming().created_at == request.time &&
+        incoming().updated_at == request.time &&
+        (isSuperAdmin() || isTroopCommander(incoming().troop_id));
+      allow update: if isValidId(pinHash) && isVerifiedUser() &&
+        isValidPinInvite(incoming()) &&
+        incoming().created_at == existing().created_at &&
+        incoming().updated_at == request.time &&
+        existing().claimed == false &&
+        incoming().claimed == true &&
+        incoming().invite_id == existing().invite_id &&
+        incoming().troop_id == existing().troop_id &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['claimed', 'updated_at']) &&
+        getAfter(/databases/$(database)/documents/invites/$(existing().invite_id)).data.claimed == true;
+    }
+
+    // --- Troop Root Document (Metadata Managed by Super Admin; Private Content Strictly Isolated) ---
+    match /troops/{troopId} {
+      allow get: if isValidId(troopId) && isVerifiedUser() && (
+        isSuperAdmin() || isTroopMemberAllowSuspended(troopId)
+      );
+      allow list: if isSuperAdmin() && resource.data.status in ['active', 'suspended'];
+      allow create: if isValidId(troopId) && isSuperAdmin() &&
+        isValidTroop(incoming(), troopId) &&
+        incoming().created_by == request.auth.uid &&
+        incoming().created_at == request.time &&
+        incoming().updated_at == request.time;
+      allow update: if isValidId(troopId) && isVerifiedUser() &&
+        isValidTroop(incoming(), troopId) &&
+        incoming().created_at == existing().created_at &&
+        incoming().updated_at == request.time &&
+        incoming().id == existing().id &&
+        incoming().created_by == existing().created_by &&
+        (
+          (
+            isSuperAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'storage_quota_bytes', 'subscription_plan', 'updated_at'])
+          ) ||
+          (
+            isTroopCommander(troopId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['members_count', 'leaders_count', 'used_bytes', 'file_count', 'logo_url', 'updated_at'])
+          ) ||
+          (
+            isTroopMember(troopId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['members_count', 'leaders_count', 'used_bytes', 'file_count', 'updated_at'])
+          )
+        );
+
+      // --- Troop Subcollections (Super Admin has ZERO access) ---
+
+      match /leaders/{leaderId} {
+        allow get: if isValidId(troopId) && isValidId(leaderId) && isTroopMemberAllowSuspended(troopId);
+        allow list: if isValidId(troopId) && isTroopMember(troopId) && resource.data.troop_id == troopId;
+        allow create: if isValidId(troopId) && isValidId(leaderId) && isVerifiedUser() &&
+          isValidLeaderPublic(incoming(), troopId, leaderId) &&
+          incoming().created_at == request.time &&
+          incoming().updated_at == request.time &&
+          (
+            isTroopCommander(troopId) ||
+            (
+              leaderId == request.auth.uid &&
+              'invite_id' in incoming() &&
+              isValidId(incoming().invite_id) &&
+              exists(/databases/$(database)/documents/invites/$(incoming().invite_id)) &&
+              get(/databases/$(database)/documents/invites/$(incoming().invite_id)).data.claimed == false &&
+              get(/databases/$(database)/documents/invites/$(incoming().invite_id)).data.troop_id == troopId &&
+              get(/databases/$(database)/documents/invites/$(incoming().invite_id)).data.role == incoming().role &&
+              getAfter(/databases/$(database)/documents/invites/$(incoming().invite_id)).data.claimed == true
+            )
+          );
+        allow update: if isValidId(troopId) && isValidId(leaderId) && isTroopMember(troopId) &&
+          isValidLeaderPublic(incoming(), troopId, leaderId) &&
+          incoming().created_at == existing().created_at &&
+          incoming().updated_at == request.time &&
+          incoming().id == existing().id &&
+          incoming().troop_id == existing().troop_id &&
+          (
+            (
+              leaderId == request.auth.uid &&
+              incoming().role == existing().role &&
+              incoming().is_active == existing().is_active &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['first_name', 'last_name', 'profile_completed', 'updated_at'])
+            ) ||
+            (
+              isTroopCommander(troopId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['role', 'is_active', 'first_name', 'last_name', 'updated_at'])
+            )
+          );
+      }
+
+      match /leader_private/{leaderId} {
+        allow get: if isValidId(troopId) && isValidId(leaderId) && isTroopMember(troopId) && (
+          request.auth.uid == leaderId || isTroopCommander(troopId)
+        );
+        allow list: if isValidId(troopId) && isTroopCommander(troopId) && resource.data.troop_id == troopId;
+        allow create: if isValidId(troopId) && isValidId(leaderId) && isVerifiedUser() &&
+          isValidLeaderPrivate(incoming(), troopId, leaderId) &&
+          incoming().updated_at == request.time &&
+          (request.auth.uid == leaderId || isTroopCommander(troopId));
+        allow update: if isValidId(troopId) && isValidId(leaderId) && isTroopMember(troopId) &&
+          isValidLeaderPrivate(incoming(), troopId, leaderId) &&
+          incoming().updated_at == request.time &&
+          (request.auth.uid == leaderId || isTroopCommander(troopId)) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['email', 'phone', 'national_id', 'birth_date', 'address', 'updated_at']);
+      }
+
+      match /permissions/{userId} {
+        allow get: if isValidId(troopId) && isValidId(userId) && isTroopMember(troopId) && (
+          request.auth.uid == userId || isTroopCommander(troopId)
+        );
+        allow list: if isValidId(troopId) && isTroopCommander(troopId) && resource.data.troop_id == troopId;
+        allow create, update: if isValidId(troopId) && isValidId(userId) && isTroopCommander(troopId) &&
+          isValidPermissionMatrix(incoming(), troopId, userId) &&
+          incoming().updated_by == request.auth.uid &&
+          incoming().updated_at == request.time;
+      }
+
+      match /teams/{teamId} {
+        allow get: if isValidId(troopId) && isValidId(teamId) && isTroopMember(troopId);
+        allow list: if isValidId(troopId) && isTroopMember(troopId) && resource.data.troop_id == troopId;
+        allow create: if isValidId(troopId) && isValidId(teamId) &&
+          hasSectionPerm(troopId, 'teams', 'can_create') &&
+          isValidTeam(incoming(), troopId, teamId) &&
+          incoming().created_at == request.time &&
+          incoming().updated_at == request.time;
+        allow update: if isValidId(troopId) && isValidId(teamId) &&
+          hasSectionPerm(troopId, 'teams', 'can_edit') &&
+          isValidTeam(incoming(), troopId, teamId) &&
+          incoming().created_at == existing().created_at &&
+          incoming().updated_at == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'age_group', 'leader_id', 'assistant_leader_id', 'is_archived', 'archived_at', 'updated_at']);
+      }
+
+      match /members/{memberId} {
+        allow get: if isValidId(troopId) && isValidId(memberId) && isTroopMember(troopId);
+        allow list: if isValidId(troopId) && isTroopMember(troopId) && resource.data.troop_id == troopId;
+        allow create: if isValidId(troopId) && isValidId(memberId) &&
+          hasSectionPerm(troopId, 'members', 'can_create') &&
+          isValidMember(incoming(), troopId, memberId) &&
+          incoming().created_at == request.time &&
+          incoming().updated_at == request.time;
+        allow update: if isValidId(troopId) && isValidId(memberId) &&
+          hasSectionPerm(troopId, 'members', 'can_edit') &&
+          isValidMember(incoming(), troopId, memberId) &&
+          incoming().created_at == existing().created_at &&
+          incoming().updated_at == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['team_id', 'first_name', 'last_name', 'birth_date', 'phone', 'guardian_name', 'guardian_phone', 'joined_scouts_at', 'private_notes', 'status', 'updated_at']);
+        allow delete: if isValidId(troopId) && isValidId(memberId) && hasSectionPerm(troopId, 'members', 'can_delete');
+      }
+
+      match /team_history/{historyId} {
+        allow get: if isValidId(troopId) && isValidId(historyId) && isTroopMember(troopId);
+        allow list: if isValidId(troopId) && isTroopMember(troopId) && resource.data.troop_id == troopId;
+        allow create: if isValidId(troopId) && isValidId(historyId) &&
+          hasSectionPerm(troopId, 'members', 'can_edit') &&
+          isValidTeamHistory(incoming(), troopId, historyId) &&
+          incoming().created_at == request.time;
+        allow update: if isValidId(troopId) && isValidId(historyId) &&
+          hasSectionPerm(troopId, 'members', 'can_edit') &&
+          isValidTeamHistory(incoming(), troopId, historyId) &&
+          incoming().created_at == existing().created_at &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['left_at']);
+      }
+
+      match /evaluations/{evalId} {
+        allow get: if isValidId(troopId) && isValidId(evalId) && isTroopMember(troopId) && (
+          existing().is_private == false || existing().recorded_by == request.auth.uid || isTroopCommander(troopId)
+        );
+        allow list: if isValidId(troopId) && isTroopMember(troopId) && resource.data.troop_id == troopId;
+        allow create: if isValidId(troopId) && isValidId(evalId) &&
+          hasSectionPerm(troopId, 'members', 'can_edit') &&
+          isValidEvaluation(incoming(), troopId, evalId) &&
+          incoming().created_at == request.time;
+      }
+
+      match /seasons/{seasonId} {
+        allow get: if isValidId(troopId) && isValidId(seasonId) && isTroopMember(troopId);
+        allow list: if isValidId(troopId) && isTroopMember(troopId) && resource.data.troop_id == troopId;
+        allow create: if isValidId(troopId) && isValidId(seasonId) &&
+          hasSectionPerm(troopId, 'seasons', 'can_create') &&
+          isValidSeason(incoming(), troopId, seasonId) &&
+          incoming().created_at == request.time &&
+          incoming().updated_at == request.time;
+        allow update: if isValidId(troopId) && isValidId(seasonId) &&
+          hasSectionPerm(troopId, 'seasons', 'can_edit') &&
+          isValidSeason(incoming(), troopId, seasonId) &&
+          incoming().created_at == existing().created_at &&
+          incoming().updated_at == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'subscription_fee', 'end_date', 'updated_at']);
+      }
+
+      match /subscriptions/{subId} {
+        allow get: if isValidId(troopId) && isValidId(subId) && isTroopMember(troopId);
+        allow list: if isValidId(troopId) && isTroopMember(troopId) && resource.data.troop_id == troopId;
+        allow create: if isValidId(troopId) && isValidId(subId) &&
+          (isTroopFinanceOfficer(troopId) || hasSectionPerm(troopId, 'seasons', 'can_create')) &&
+          isValidSubscription(incoming(), troopId, subId) &&
+          incoming().amount_paid == 0 &&
+          incoming().status == 'unpaid' &&
+          incoming().created_at == request.time &&
+          incoming().updated_at == request.time;
+        allow update: if isValidId(troopId) && isValidId(subId) &&
+          isTroopFinanceOfficer(troopId) &&
+          isValidSubscription(incoming(), troopId, subId) &&
+          incoming().created_at == existing().created_at &&
+          incoming().updated_at == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['amount_paid', 'status', 'paid_at', 'updated_at']);
+      }
+
+      // Mandatory Finance Lock: ONLY Treasurer & Assistant Treasurer
+      match /subscription_payments/{payId} {
+        allow get: if isValidId(troopId) && isValidId(payId) && isTroopMember(troopId);
+        allow list: if isValidId(troopId) && isTroopMember(troopId) && resource.data.troop_id == troopId;
+        allow create: if isValidId(troopId) && isValidId(payId) &&
+          isTroopFinanceOfficer(troopId) &&
+          isValidSubscriptionPayment(incoming(), troopId, payId) &&
+          incoming().created_at == request.time;
+      }
+
+      match /transactions/{txId} {
+        allow get: if isValidId(troopId) && isValidId(txId) && hasSectionPerm(troopId, 'finance', 'can_view');
+        allow list: if isValidId(troopId) && (isTroopFinanceOfficer(troopId) || hasSectionPerm(troopId, 'finance', 'can_view')) && resource.data.troop_id == troopId;
+        allow create: if isValidId(troopId) && isValidId(txId) &&
+          isTroopFinanceOfficer(troopId) &&
+          isValidTransaction(incoming(), troopId, txId) &&
+          incoming().created_at == request.time &&
+          incoming().updated_at == request.time;
+        allow update: if isValidId(troopId) && isValidId(txId) &&
+          isTroopFinanceOfficer(troopId) &&
+          isValidTransaction(incoming(), troopId, txId) &&
+          incoming().created_at == existing().created_at &&
+          incoming().updated_at == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['season_id', 'type', 'category', 'amount', 'transaction_date', 'description', 'is_deleted', 'updated_at']);
+        allow delete: if isValidId(troopId) && isValidId(txId) && isTroopFinanceOfficer(troopId);
+      }
+
+      match /activity_types/{typeId} {
+        allow get: if isValidId(troopId) && isValidId(typeId) && isTroopMember(troopId);
+        allow list: if isValidId(troopId) && isTroopMember(troopId) && resource.data.troop_id == troopId;
+        allow create: if isValidId(troopId) && isValidId(typeId) &&
+          (isTroopCommander(troopId) || isGeneralSecretary(troopId) || hasSectionPerm(troopId, 'activities', 'can_create')) &&
+          isValidActivityType(incoming(), troopId, typeId) &&
+          incoming().created_at == request.time;
+      }
+
+      match /activities/{activityId} {
+        allow get: if isValidId(troopId) && isValidId(activityId) && isTroopMember(troopId);
+        allow list: if isValidId(troopId) && isTroopMember(troopId) && resource.data.troop_id == troopId;
+        allow create: if isValidId(troopId) && isValidId(activityId) &&
+          hasSectionPerm(troopId, 'activities', 'can_create') &&
+          isValidActivity(incoming(), troopId, activityId) &&
+          incoming().created_at == request.time &&
+          incoming().updated_at == request.time;
+        allow update: if isValidId(troopId) && isValidId(activityId) &&
+          hasSectionPerm(troopId, 'activities', 'can_edit') &&
+          isValidActivity(incoming(), troopId, activityId) &&
+          incoming().created_at == existing().created_at &&
+          incoming().updated_at == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'activity_date', 'location', 'description', 'program', 'expenses_amount', 'evaluation_summary', 'final_report', 'is_archived', 'updated_at']);
+      }
+
+      match /attendance/{attendanceId} {
+        allow get: if isValidId(troopId) && isValidId(attendanceId) && isTroopMember(troopId);
+        allow list: if isValidId(troopId) && isTroopMember(troopId) && resource.data.troop_id == troopId;
+        allow create: if isValidId(troopId) && isValidId(attendanceId) &&
+          hasSectionPerm(troopId, 'attendance', 'can_edit') &&
+          isValidAttendance(incoming(), troopId, attendanceId) &&
+          incoming().created_at == request.time &&
+          incoming().updated_at == request.time;
+        allow update: if isValidId(troopId) && isValidId(attendanceId) &&
+          hasSectionPerm(troopId, 'attendance', 'can_edit') &&
+          isValidAttendance(incoming(), troopId, attendanceId) &&
+          incoming().created_at == existing().created_at &&
+          incoming().updated_at == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'justification', 'recorded_by', 'updated_at']);
+      }
+
+      match /meetings/{meetingId} {
+        allow get: if isValidId(troopId) && isValidId(meetingId) && isTroopMember(troopId);
+        allow list: if isValidId(troopId) && isTroopMember(troopId) && resource.data.troop_id == troopId;
+        allow create: if isValidId(troopId) && isValidId(meetingId) &&
+          (isTroopCommander(troopId) || isGeneralSecretary(troopId) || hasSectionPerm(troopId, 'meetings', 'can_create')) &&
+          isValidMeeting(incoming(), troopId, meetingId) &&
+          incoming().created_at == request.time;
+      }
+
+      match /proposals/{proposalId} {
+        allow get: if isValidId(troopId) && isValidId(proposalId) && isTroopMember(troopId);
+        allow list: if isValidId(troopId) && isTroopMember(troopId) && resource.data.troop_id == troopId;
+        allow create: if isValidId(troopId) && isValidId(proposalId) &&
+          isTroopMember(troopId) &&
+          isValidProposal(incoming(), troopId, proposalId) &&
+          incoming().created_by == request.auth.uid &&
+          incoming().status == 'pending_approval' &&
+          incoming().created_at == request.time &&
+          incoming().updated_at == request.time;
+        allow update: if isValidId(troopId) && isValidId(proposalId) &&
+          isTroopCommander(troopId) &&
+          isValidProposal(incoming(), troopId, proposalId) &&
+          incoming().created_at == existing().created_at &&
+          incoming().updated_at == request.time &&
+          existing().status != 'closed' &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewed_by', 'decision_note', 'updated_at']);
+      }
+
+      match /votes/{voteId} {
+        allow get: if isValidId(troopId) && isValidId(voteId) && isTroopMember(troopId);
+        allow list: if isValidId(troopId) && isTroopMember(troopId) && resource.data.troop_id == troopId;
+        allow create: if isValidId(troopId) && isValidId(voteId) &&
+          isTroopMember(troopId) &&
+          isValidVote(incoming(), troopId, voteId) &&
+          voteId == (incoming().proposal_id + '_' + request.auth.uid) &&
+          incoming().created_at == request.time &&
+          exists(/databases/$(database)/documents/troops/$(troopId)/proposals/$(incoming().proposal_id)) &&
+          get(/databases/$(database)/documents/troops/$(troopId)/proposals/$(incoming().proposal_id)).data.status == 'approved';
+      }
+
+      match /comments/{commentId} {
+        allow get: if isValidId(troopId) && isValidId(commentId) && isTroopMember(troopId);
+        allow list: if isValidId(troopId) && isTroopMember(troopId) && resource.data.troop_id == troopId;
+        allow create: if isValidId(troopId) && isValidId(commentId) &&
+          isTroopMember(troopId) &&
+          isValidComment(incoming(), troopId, commentId) &&
+          incoming().created_at == request.time;
+      }
+
+      match /conversations/{conversationId} {
+        allow get: if isValidId(troopId) && isValidId(conversationId) && isTroopMember(troopId) && (
+          existing().type == 'group' || request.auth.uid in existing().participant_ids
+        );
+        allow list: if isValidId(troopId) && isTroopMember(troopId) && resource.data.troop_id == troopId && (
+          resource.data.type == 'group' || request.auth.uid in resource.data.participant_ids
+        );
+        allow create: if isValidId(troopId) && isValidId(conversationId) &&
+          isTroopMember(troopId) &&
+          isValidConversation(incoming(), troopId, conversationId) &&
+          incoming().created_at == request.time;
+      }
+
+      match /messages/{messageId} {
+        allow get: if isValidId(troopId) && isValidId(messageId) && isTroopMember(troopId);
+        allow list: if isValidId(troopId) && isTroopMember(troopId) && resource.data.troop_id == troopId;
+        allow create: if isValidId(troopId) && isValidId(messageId) &&
+          isTroopMember(troopId) &&
+          isValidMessage(incoming(), troopId, messageId) &&
+          incoming().created_at == request.time;
+      }
+
+      match /tasks/{taskId} {
+        allow get: if isValidId(troopId) && isValidId(taskId) && isTroopMember(troopId);
+        allow list: if isValidId(troopId) && isTroopMember(troopId) && resource.data.troop_id == troopId;
+        allow create: if isValidId(troopId) && isValidId(taskId) &&
+          (isTroopCommander(troopId) || isGeneralSecretary(troopId) || hasSectionPerm(troopId, 'tasks', 'can_create')) &&
+          isValidTask(incoming(), troopId, taskId) &&
+          incoming().status == 'pending_approval' &&
+          incoming().created_at == request.time &&
+          incoming().updated_at == request.time;
+        allow update: if isValidId(troopId) && isValidId(taskId) && isTroopMember(troopId) &&
+          isValidTask(incoming(), troopId, taskId) &&
+          incoming().created_at == existing().created_at &&
+          incoming().updated_at == request.time &&
+          existing().status != 'completed' &&
+          existing().status != 'cancelled' &&
+          (
+            (
+              isTroopCommander(troopId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'approved_by', 'updated_at'])
+            ) ||
+            (
+              existing().assigned_to == request.auth.uid &&
+              existing().status in ['published', 'in_progress'] &&
+              incoming().status in ['in_progress', 'completed'] &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'completion_report', 'updated_at'])
+            )
+          );
+      }
+
+      match /inventory_items/{itemId} {
+        allow get: if isValidId(troopId) && isValidId(itemId) && isTroopMember(troopId);
+        allow list: if isValidId(troopId) && isTroopMember(troopId) && resource.data.troop_id == troopId;
+        allow create: if isValidId(troopId) && isValidId(itemId) &&
+          (troopRole(troopId) == 'quartermaster' || hasSectionPerm(troopId, 'inventory', 'can_create')) &&
+          isValidInventoryItem(incoming(), troopId, itemId) &&
+          incoming().created_by == request.auth.uid &&
+          incoming().created_at == request.time &&
+          incoming().updated_at == request.time;
+        allow update: if isValidId(troopId) && isValidId(itemId) &&
+          (troopRole(troopId) == 'quartermaster' || hasSectionPerm(troopId, 'inventory', 'can_edit')) &&
+          isValidInventoryItem(incoming(), troopId, itemId) &&
+          incoming().created_at == existing().created_at &&
+          incoming().updated_at == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['quantity', 'available_quantity', 'condition', 'storage_location', 'notes', 'is_archived', 'updated_at']);
+      }
+
+      match /inventory_movements/{movementId} {
+        allow get: if isValidId(troopId) && isValidId(movementId) && isTroopMember(troopId);
+        allow list: if isValidId(troopId) && isTroopMember(troopId) && resource.data.troop_id == troopId;
+        allow create: if isValidId(troopId) && isValidId(movementId) &&
+          (troopRole(troopId) == 'quartermaster' || hasSectionPerm(troopId, 'inventory', 'can_edit')) &&
+          isValidInventoryMovement(incoming(), troopId, movementId) &&
+          incoming().created_at == request.time;
+      }
+
+      match /trips/{tripId} {
+        allow get: if isValidId(troopId) && isValidId(tripId) && isTroopMember(troopId);
+        allow list: if isValidId(troopId) && isTroopMember(troopId) && resource.data.troop_id == troopId;
+        allow create: if isValidId(troopId) && isValidId(tripId) &&
+          (isTroopCommander(troopId) || isGeneralSecretary(troopId) || hasSectionPerm(troopId, 'trips', 'can_create')) &&
+          isValidTrip(incoming(), troopId, tripId) &&
+          incoming().created_by == request.auth.uid &&
+          incoming().created_at == request.time;
+      }
+
+      // Mandatory General Secretary Lock for Guardian Consents
+      match /guardian_consents/{consentId} {
+        allow get: if isValidId(troopId) && isValidId(consentId) && isTroopMember(troopId);
+        allow list: if isValidId(troopId) && isTroopMember(troopId) && resource.data.troop_id == troopId;
+        allow create, update: if isValidId(troopId) && isValidId(consentId) &&
+          isGeneralSecretary(troopId) &&
+          isValidGuardianConsent(incoming(), troopId, consentId) &&
+          incoming().updated_at == request.time;
+      }
+
+      match /counters/{counterId} {
+        allow get: if isValidId(troopId) && isValidId(counterId) && isTroopMember(troopId);
+        allow create, update: if isValidId(troopId) && isValidId(counterId) &&
+          (isGeneralSecretary(troopId) || hasSectionPerm(troopId, 'documents', 'can_create')) &&
+          incoming().keys().hasOnly(['seq']) &&
+          incoming().seq is number && incoming().seq >= 1;
+      }
+
+      match /documents/{documentId} {
+        allow get: if isValidId(troopId) && isValidId(documentId) && isTroopMember(troopId);
+        allow list: if isValidId(troopId) && isTroopMember(troopId) && resource.data.troop_id == troopId;
+        allow create: if isValidId(troopId) && isValidId(documentId) &&
+          (isGeneralSecretary(troopId) || hasSectionPerm(troopId, 'documents', 'can_create')) &&
+          isValidDocumentRecord(incoming(), troopId, documentId) &&
+          incoming().created_by == request.auth.uid &&
+          incoming().status == 'pending_approval' &&
+          incoming().created_at == request.time &&
+          incoming().updated_at == request.time;
+        allow update: if isValidId(troopId) && isValidId(documentId) &&
+          isTroopCommander(troopId) &&
+          isValidDocumentRecord(incoming(), troopId, documentId) &&
+          incoming().created_at == existing().created_at &&
+          incoming().updated_at == request.time &&
+          existing().status == 'pending_approval' &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'approved_by', 'updated_at']);
+      }
+
+      match /notifications/{notifId} {
+        allow get: if isValidId(troopId) && isValidId(notifId) && isTroopMember(troopId) && existing().user_id == request.auth.uid;
+        allow list: if isValidId(troopId) && isTroopMember(troopId) && resource.data.troop_id == troopId && resource.data.user_id == request.auth.uid;
+        allow create: if isValidId(troopId) && isValidId(notifId) && isTroopMember(troopId) &&
+          isValidNotification(incoming(), troopId, notifId) &&
+          incoming().is_read == false &&
+          incoming().created_at == request.time;
+        allow update: if isValidId(troopId) && isValidId(notifId) && isTroopMember(troopId) &&
+          isValidNotification(incoming(), troopId, notifId) &&
+          existing().user_id == request.auth.uid &&
+          incoming().created_at == existing().created_at &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['is_read']);
+      }
+
+      match /notification_prefs/{userId} {
+        allow get: if isValidId(troopId) && isValidId(userId) && isTroopMember(troopId) && request.auth.uid == userId;
+        allow create, update: if isValidId(troopId) && isValidId(userId) && isTroopMember(troopId) &&
+          request.auth.uid == userId &&
+          isValidNotificationPref(incoming(), troopId, userId) &&
+          incoming().updated_at == request.time;
+      }
+
+      // Immutable Audit Logs (Append-Only)
+      match /audit_logs/{logId} {
+        allow get: if isValidId(troopId) && isValidId(logId) && isTroopCommander(troopId);
+        allow list: if isValidId(troopId) && isTroopCommander(troopId) && resource.data.troop_id == troopId;
+        allow create: if isValidId(troopId) && isValidId(logId) && isTroopMember(troopId) &&
+          isValidAuditLog(incoming(), troopId, logId) &&
+          incoming().created_at == request.time;
+        allow update, delete: if false;
+      }
+
+      match /backup_snapshots/{backupId} {
+        allow get: if isValidId(troopId) && isValidId(backupId) && isTroopCommander(troopId);
+        allow list: if isValidId(troopId) && isTroopCommander(troopId) && resource.data.troop_id == troopId;
+        allow create: if isValidId(troopId) && isValidId(backupId) && isTroopCommander(troopId) &&
+          isValidBackupSnapshot(incoming(), troopId, backupId) &&
+          incoming().created_at == request.time;
+      }
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "الكشاف التونسي",
+  "description": "منصة الكشاف التونسي لإدارة الأفواج والفرق والأنشطة والمالية والأرشيف السحابي.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

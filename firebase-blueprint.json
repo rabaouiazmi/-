@@ -1,0 +1,803 @@
+{
+  "entities": {
+    "PlatformAdmin": {
+      "title": "PlatformAdmin",
+      "description": "Platform Super Admin account with system-wide troop management privileges (no access to troop private data).",
+      "type": "object",
+      "properties": {
+        "user_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "full_name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "is_active": { "type": "boolean" },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["user_id", "email", "full_name", "is_active", "created_at"]
+    },
+    "UserLink": {
+      "title": "UserLink",
+      "description": "Maps an authenticated Firebase user UID to their assigned scout troop and role.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "troop_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": {
+          "type": "string",
+          "enum": ["troop_leader", "deputy_leader", "general_secretary", "treasurer", "assistant_treasurer", "team_leader", "assistant_team_leader", "quartermaster"]
+        },
+        "is_active": { "type": "boolean" },
+        "invite_id": { "type": "string", "maxLength": 128 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "troop_id", "role", "is_active", "created_at", "updated_at"]
+    },
+    "Invite": {
+      "title": "Invite",
+      "description": "Leader onboarding invitation created by Super Admin or Troop Commander.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "troop_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "troop_name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 160 },
+        "username": { "type": "string", "minLength": 3, "maxLength": 32, "pattern": "^[a-z0-9_.-]+$" },
+        "first_name": { "type": "string", "maxLength": 80 },
+        "last_name": { "type": "string", "maxLength": 80 },
+        "role": {
+          "type": "string",
+          "enum": ["troop_leader", "deputy_leader", "general_secretary", "treasurer", "assistant_treasurer", "team_leader", "assistant_team_leader", "quartermaster"]
+        },
+        "pin_hash": { "type": "string", "maxLength": 128 },
+        "claimed": { "type": "boolean" },
+        "claimed_by": { "type": "string", "maxLength": 128 },
+        "created_by": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "troop_id", "troop_name", "username", "role", "claimed", "created_by", "created_at", "updated_at"]
+    },
+    "PinInvite": {
+      "title": "PinInvite",
+      "description": "SHA-256 keyed lookup token (no PII) for username + PIN troop onboarding.",
+      "type": "object",
+      "properties": {
+        "invite_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "troop_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "troop_name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "username": { "type": "string", "minLength": 3, "maxLength": 32 },
+        "first_name": { "type": "string", "maxLength": 80 },
+        "last_name": { "type": "string", "maxLength": 80 },
+        "role": {
+          "type": "string",
+          "enum": ["troop_leader", "deputy_leader", "general_secretary", "treasurer", "assistant_treasurer", "team_leader", "assistant_team_leader", "quartermaster"]
+        },
+        "claimed": { "type": "boolean" },
+        "created_by": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["invite_id", "troop_id", "troop_name", "username", "role", "claimed", "created_by", "created_at", "updated_at"]
+    },
+    "Troop": {
+      "title": "Troop",
+      "description": "Independent Scout Troop tenant workspace metadata and quota counters.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "code": { "type": "string", "minLength": 2, "maxLength": 40, "pattern": "^[A-Z0-9_\\-]+$" },
+        "region": { "type": "string", "maxLength": 80 },
+        "city": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["active", "suspended"] },
+        "storage_quota_bytes": { "type": "number" },
+        "used_bytes": { "type": "number" },
+        "file_count": { "type": "number" },
+        "subscription_plan": { "type": "string", "enum": ["standard", "pro", "enterprise"] },
+        "leaders_count": { "type": "number" },
+        "members_count": { "type": "number" },
+        "logo_url": { "type": "string", "maxLength": 500 },
+        "created_by": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "code", "status", "storage_quota_bytes", "used_bytes", "file_count", "subscription_plan", "leaders_count", "members_count", "created_by", "created_at", "updated_at"]
+    },
+    "LeaderPublic": {
+      "title": "LeaderPublic",
+      "description": "Troop-scoped leader display profile without PII.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "troop_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "minLength": 3, "maxLength": 32 },
+        "first_name": { "type": "string", "maxLength": 80 },
+        "last_name": { "type": "string", "maxLength": 80 },
+        "role": {
+          "type": "string",
+          "enum": ["troop_leader", "deputy_leader", "general_secretary", "treasurer", "assistant_treasurer", "team_leader", "assistant_team_leader", "quartermaster"]
+        },
+        "is_active": { "type": "boolean" },
+        "profile_completed": { "type": "boolean" },
+        "invite_id": { "type": "string", "maxLength": 128 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "troop_id", "username", "role", "is_active", "profile_completed", "created_at", "updated_at"]
+    },
+    "LeaderPrivate": {
+      "title": "LeaderPrivate",
+      "description": "Isolated leader PII (email, phone, national ID, birth date, address).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "troop_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "national_id": { "type": "string", "maxLength": 32 },
+        "birth_date": { "type": "string", "maxLength": 20 },
+        "address": { "type": "string", "maxLength": 240 },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "troop_id", "updated_at"]
+    },
+    "PermissionMatrix": {
+      "title": "PermissionMatrix",
+      "description": "Flexible per-user section permission matrix managed by Troop Leader or Deputy.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "troop_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "user_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "matrix": { "type": "object" },
+        "updated_by": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "troop_id", "user_id", "matrix", "updated_by", "updated_at"]
+    },
+    "Team": {
+      "title": "Team",
+      "description": "Scout team within a troop.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "troop_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "age_group": { "type": "string", "maxLength": 60 },
+        "leader_id": { "type": "string", "maxLength": 128 },
+        "assistant_leader_id": { "type": "string", "maxLength": 128 },
+        "is_archived": { "type": "boolean" },
+        "archived_at": { "type": "string", "maxLength": 40 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "troop_id", "name", "is_archived", "created_at", "updated_at"]
+    },
+    "Member": {
+      "title": "Member",
+      "description": "Scout youth member belonging to a troop.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "troop_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "team_id": { "type": "string", "maxLength": 128 },
+        "first_name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "last_name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "birth_date": { "type": "string", "maxLength": 20 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "guardian_name": { "type": "string", "maxLength": 120 },
+        "guardian_phone": { "type": "string", "maxLength": 32 },
+        "joined_scouts_at": { "type": "string", "maxLength": 20 },
+        "private_notes": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["active", "inactive", "archived"] },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "troop_id", "first_name", "last_name", "joined_scouts_at", "status", "created_at", "updated_at"]
+    },
+    "TeamHistory": {
+      "title": "TeamHistory",
+      "description": "Historical record of scout transfers between teams.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "troop_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "member_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "team_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "team_name": { "type": "string", "maxLength": 120 },
+        "joined_at": { "type": "string", "maxLength": 20 },
+        "left_at": { "type": "string", "maxLength": 20 },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "troop_id", "member_id", "team_id", "joined_at", "created_at"]
+    },
+    "Evaluation": {
+      "title": "Evaluation",
+      "description": "Leader evaluation and private notes for a scout.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "troop_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "member_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "score": { "type": "number" },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "comment": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "is_private": { "type": "boolean" },
+        "recorded_by": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "troop_id", "member_id", "score", "category", "comment", "is_private", "recorded_by", "created_at"]
+    },
+    "Season": {
+      "title": "Season",
+      "description": "Annual scouting season.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "troop_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "start_date": { "type": "string", "maxLength": 20 },
+        "end_date": { "type": "string", "maxLength": 20 },
+        "subscription_fee": { "type": "number" },
+        "status": { "type": "string", "enum": ["upcoming", "active", "archived"] },
+        "auto_created": { "type": "boolean" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "troop_id", "name", "start_date", "end_date", "subscription_fee", "status", "auto_created", "created_at", "updated_at"]
+    },
+    "Subscription": {
+      "title": "Subscription",
+      "description": "Seasonal membership subscription fee status for a scout.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "troop_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "season_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "member_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "amount_due": { "type": "number" },
+        "amount_paid": { "type": "number" },
+        "status": { "type": "string", "enum": ["paid", "unpaid"] },
+        "paid_at": { "type": "string", "maxLength": 40 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "troop_id", "season_id", "member_id", "amount_due", "amount_paid", "status", "created_at", "updated_at"]
+    },
+    "SubscriptionPayment": {
+      "title": "SubscriptionPayment",
+      "description": "Payment ledger entry (strictly treasurer/assistant_treasurer).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "troop_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "subscription_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "season_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "member_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "amount": { "type": "number" },
+        "paid_at": { "type": "string", "maxLength": 20 },
+        "recorded_by": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "notes": { "type": "string", "maxLength": 300 },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "troop_id", "subscription_id", "season_id", "member_id", "amount", "paid_at", "recorded_by", "created_at"]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Troop financial transaction in TND (strictly treasurer/assistant_treasurer mutations).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "troop_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "season_id": { "type": "string", "maxLength": 128 },
+        "type": { "type": "string", "enum": ["income", "expense"] },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "amount": { "type": "number" },
+        "transaction_date": { "type": "string", "maxLength": 20 },
+        "description": { "type": "string", "maxLength": 500 },
+        "reference_type": { "type": "string", "maxLength": 60 },
+        "reference_id": { "type": "string", "maxLength": 128 },
+        "recorded_by": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "is_deleted": { "type": "boolean" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "troop_id", "type", "category", "amount", "transaction_date", "recorded_by", "is_deleted", "created_at", "updated_at"]
+    },
+    "ActivityType": {
+      "title": "ActivityType",
+      "description": "Configurable activity category.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "troop_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 240 },
+        "is_active": { "type": "boolean" },
+        "created_by": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "troop_id", "name", "is_active", "created_by", "created_at"]
+    },
+    "Activity": {
+      "title": "Activity",
+      "description": "Scout activity with attendance and evaluation.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "troop_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "season_id": { "type": "string", "maxLength": 128 },
+        "team_id": { "type": "string", "maxLength": 128 },
+        "activity_type_id": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "activity_date": { "type": "string", "maxLength": 20 },
+        "location": { "type": "string", "maxLength": 140 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "program": { "type": "string", "maxLength": 1500 },
+        "expenses_amount": { "type": "number" },
+        "evaluation_summary": { "type": "string", "maxLength": 500 },
+        "final_report": { "type": "string", "maxLength": 2000 },
+        "is_archived": { "type": "boolean" },
+        "created_by": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "troop_id", "title", "activity_date", "expenses_amount", "is_archived", "created_by", "created_at", "updated_at"]
+    },
+    "Attendance": {
+      "title": "Attendance",
+      "description": "Scout attendance record for an activity.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "troop_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "season_id": { "type": "string", "maxLength": 128 },
+        "activity_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "member_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "team_id": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["present", "absent", "late", "excused"] },
+        "justification": { "type": "string", "maxLength": 300 },
+        "recorded_by": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "troop_id", "activity_id", "member_id", "status", "recorded_by", "created_at", "updated_at"]
+    },
+    "Meeting": {
+      "title": "Meeting",
+      "description": "Troop leadership meeting minutes and attendance.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "troop_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "season_id": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "meeting_date": { "type": "string", "maxLength": 20 },
+        "meeting_time": { "type": "string", "maxLength": 16 },
+        "location": { "type": "string", "maxLength": 140 },
+        "agenda": { "type": "string", "maxLength": 2000 },
+        "present_leader_ids": { "type": "array" },
+        "absent_leader_ids": { "type": "array" },
+        "decisions": { "type": "string", "maxLength": 2000 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "is_archived": { "type": "boolean" },
+        "created_by": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "troop_id", "title", "meeting_date", "present_leader_ids", "absent_leader_ids", "is_archived", "created_by", "created_at"]
+    },
+    "Proposal": {
+      "title": "Proposal",
+      "description": "Leadership proposal with bounded options.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "troop_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "season_id": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 1500 },
+        "options": { "type": "array" },
+        "status": { "type": "string", "enum": ["pending_approval", "approved", "rejected", "closed"] },
+        "created_by": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reviewed_by": { "type": "string", "maxLength": 128 },
+        "decision_note": { "type": "string", "maxLength": 500 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "troop_id", "title", "options", "status", "created_by", "created_at", "updated_at"]
+    },
+    "Vote": {
+      "title": "Vote",
+      "description": "Single vote per leader per approved proposal.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "troop_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "proposal_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "option_id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "user_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "troop_id", "proposal_id", "option_id", "user_id", "created_at"]
+    },
+    "Comment": {
+      "title": "Comment",
+      "description": "Discussion comment attached to a proposal or activity.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "troop_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "proposal_id": { "type": "string", "maxLength": 128 },
+        "activity_id": { "type": "string", "maxLength": 128 },
+        "user_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "troop_id", "user_id", "body", "created_at"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Internal troop group or direct chat room.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "troop_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "type": { "type": "string", "enum": ["group", "direct"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "participant_ids": { "type": "array" },
+        "created_by": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "troop_id", "type", "title", "participant_ids", "created_by", "created_at"]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "Real-time chat message within a troop conversation.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "troop_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "conversation_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "sender_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "troop_id", "conversation_id", "sender_id", "body", "created_at"]
+    },
+    "TaskItem": {
+      "title": "TaskItem",
+      "description": "Official troop assignment with commander approval workflow.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "troop_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "season_id": { "type": "string", "maxLength": 128 },
+        "task_number": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "ordered_by": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "drafted_by": { "type": "string", "maxLength": 128 },
+        "approved_by": { "type": "string", "maxLength": 128 },
+        "assigned_to": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "issued_date": { "type": "string", "maxLength": 20 },
+        "due_date": { "type": "string", "maxLength": 20 },
+        "status": { "type": "string", "enum": ["requested", "pending_approval", "published", "in_progress", "completed", "cancelled"] },
+        "completion_report": { "type": "string", "maxLength": 2000 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "troop_id", "task_number", "title", "ordered_by", "assigned_to", "issued_date", "status", "created_at", "updated_at"]
+    },
+    "InventoryItem": {
+      "title": "InventoryItem",
+      "description": "Troop gear/equipment stock item managed by Quartermaster.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "troop_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": { "type": "string", "enum": ["tents", "scout_gear", "uniforms", "badges", "tools_supplies", "other"] },
+        "quantity": { "type": "number" },
+        "available_quantity": { "type": "number" },
+        "condition": { "type": "string", "enum": ["excellent", "good", "fair", "damaged", "lost"] },
+        "storage_location": { "type": "string", "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "is_archived": { "type": "boolean" },
+        "created_by": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "troop_id", "name", "category", "quantity", "available_quantity", "condition", "is_archived", "created_by", "created_at", "updated_at"]
+    },
+    "InventoryMovement": {
+      "title": "InventoryMovement",
+      "description": "Stock addition, loan, return, shortage, or damage record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "troop_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "item_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "movement_type": { "type": "string", "enum": ["addition", "adjustment", "shortage", "damage", "loan", "return"] },
+        "quantity_delta": { "type": "number" },
+        "borrower_name": { "type": "string", "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "recorded_by": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "troop_id", "item_id", "movement_type", "quantity_delta", "recorded_by", "created_at"]
+    },
+    "Trip": {
+      "title": "Trip",
+      "description": "Scout trip or camp.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "troop_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "season_id": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "start_date": { "type": "string", "maxLength": 20 },
+        "end_date": { "type": "string", "maxLength": 20 },
+        "location": { "type": "string", "maxLength": 140 },
+        "program": { "type": "string", "maxLength": 1500 },
+        "budget": { "type": "number" },
+        "expenses": { "type": "number" },
+        "final_report": { "type": "string", "maxLength": 2000 },
+        "is_archived": { "type": "boolean" },
+        "created_by": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "troop_id", "title", "start_date", "end_date", "budget", "expenses", "is_archived", "created_by", "created_at"]
+    },
+    "GuardianConsent": {
+      "title": "GuardianConsent",
+      "description": "Trip guardian approval status recorded strictly by General Secretary.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "troop_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "trip_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "member_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "status": { "type": "string", "enum": ["pending", "approved", "declined"] },
+        "notes": { "type": "string", "maxLength": 300 },
+        "recorded_by": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "troop_id", "trip_id", "member_id", "status", "recorded_by", "updated_at"]
+    },
+    "DocumentRecord": {
+      "title": "DocumentRecord",
+      "description": "Official paper/scanned document metadata pointing to Firebase Storage.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "troop_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "season_id": { "type": "string", "maxLength": 128 },
+        "serial_number": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "doc_type": { "type": "string", "enum": ["summons", "minutes", "authorization", "circular", "correspondence", "other"] },
+        "document_date": { "type": "string", "maxLength": 20 },
+        "status": { "type": "string", "enum": ["pending_approval", "approved", "rejected", "archived"] },
+        "storage_path": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "download_url": { "type": "string", "maxLength": 1000 },
+        "file_name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "mime_type": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "file_size_bytes": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 500 },
+        "created_by": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "approved_by": { "type": "string", "maxLength": 128 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "troop_id", "serial_number", "title", "doc_type", "document_date", "status", "storage_path", "file_name", "mime_type", "file_size_bytes", "created_by", "created_at", "updated_at"]
+    },
+    "AppNotification": {
+      "title": "AppNotification",
+      "description": "In-app notification addressed to a specific leader.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "troop_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "user_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "link_section": { "type": "string", "maxLength": 40 },
+        "is_read": { "type": "boolean" },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "troop_id", "user_id", "category", "title", "body", "is_read", "created_at"]
+    },
+    "NotificationPref": {
+      "title": "NotificationPref",
+      "description": "Per-leader notification settings.",
+      "type": "object",
+      "properties": {
+        "user_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "troop_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "proposals_enabled": { "type": "boolean" },
+        "activities_enabled": { "type": "boolean" },
+        "messages_enabled": { "type": "boolean" },
+        "tasks_enabled": { "type": "boolean" },
+        "accounts_enabled": { "type": "boolean" },
+        "finance_enabled": { "type": "boolean" },
+        "push_enabled": { "type": "boolean" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["user_id", "troop_id", "proposals_enabled", "activities_enabled", "messages_enabled", "tasks_enabled", "accounts_enabled", "finance_enabled", "push_enabled", "updated_at"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable append-only troop audit log.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "troop_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actor_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actor_name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "action": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "section": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "record_id": { "type": "string", "maxLength": 128 },
+        "details": { "type": "string", "maxLength": 500 },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "troop_id", "actor_id", "actor_name", "action", "section", "created_at"]
+    },
+    "BackupSnapshot": {
+      "title": "BackupSnapshot",
+      "description": "Metadata for troop JSON backup snapshots.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "troop_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "storage_path": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "download_url": { "type": "string", "maxLength": 1000 },
+        "file_size_bytes": { "type": "number" },
+        "retention_until": { "type": "string", "maxLength": 40 },
+        "created_by": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "troop_id", "storage_path", "file_size_bytes", "retention_until", "created_by", "created_at"]
+    }
+  },
+  "firestore": {
+    "/platform_admins/{adminId}": {
+      "schema": { "$ref": "#/entities/PlatformAdmin" },
+      "description": "Super Admin directory."
+    },
+    "/user_links/{userId}": {
+      "schema": { "$ref": "#/entities/UserLink" },
+      "description": "UID to troop lookup document."
+    },
+    "/invites/{inviteId}": {
+      "schema": { "$ref": "#/entities/Invite" },
+      "description": "Pending and claimed troop leader invitations."
+    },
+    "/pin_invites/{pinHash}": {
+      "schema": { "$ref": "#/entities/PinInvite" },
+      "description": "SHA-256 keyed username+PIN claim tokens without PII."
+    },
+    "/troops/{troopId}": {
+      "schema": { "$ref": "#/entities/Troop" },
+      "description": "Scout troop tenant workspace metadata."
+    },
+    "/troops/{troopId}/leaders/{leaderId}": {
+      "schema": { "$ref": "#/entities/LeaderPublic" },
+      "description": "Troop leader public directory."
+    },
+    "/troops/{troopId}/leader_private/{leaderId}": {
+      "schema": { "$ref": "#/entities/LeaderPrivate" },
+      "description": "Isolated PII for troop leaders."
+    },
+    "/troops/{troopId}/permissions/{userId}": {
+      "schema": { "$ref": "#/entities/PermissionMatrix" },
+      "description": "Flexible RBAC permissions per user."
+    },
+    "/troops/{troopId}/teams/{teamId}": {
+      "schema": { "$ref": "#/entities/Team" },
+      "description": "Scout teams within the troop."
+    },
+    "/troops/{troopId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/Member" },
+      "description": "Scout youth members within the troop."
+    },
+    "/troops/{troopId}/team_history/{historyId}": {
+      "schema": { "$ref": "#/entities/TeamHistory" },
+      "description": "Team transfer history for scouts."
+    },
+    "/troops/{troopId}/evaluations/{evalId}": {
+      "schema": { "$ref": "#/entities/Evaluation" },
+      "description": "Scout evaluations and private notes."
+    },
+    "/troops/{troopId}/seasons/{seasonId}": {
+      "schema": { "$ref": "#/entities/Season" },
+      "description": "Annual scouting seasons."
+    },
+    "/troops/{troopId}/subscriptions/{subId}": {
+      "schema": { "$ref": "#/entities/Subscription" },
+      "description": "Seasonal member subscriptions."
+    },
+    "/troops/{troopId}/subscription_payments/{payId}": {
+      "schema": { "$ref": "#/entities/SubscriptionPayment" },
+      "description": "Subscription payment ledger (treasurer/assistant_treasurer only)."
+    },
+    "/troops/{troopId}/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "Financial transactions (treasurer/assistant_treasurer only)."
+    },
+    "/troops/{troopId}/activity_types/{typeId}": {
+      "schema": { "$ref": "#/entities/ActivityType" },
+      "description": "Activity categories."
+    },
+    "/troops/{troopId}/activities/{activityId}": {
+      "schema": { "$ref": "#/entities/Activity" },
+      "description": "Troop and team activities."
+    },
+    "/troops/{troopId}/attendance/{attendanceId}": {
+      "schema": { "$ref": "#/entities/Attendance" },
+      "description": "Scout attendance records."
+    },
+    "/troops/{troopId}/meetings/{meetingId}": {
+      "schema": { "$ref": "#/entities/Meeting" },
+      "description": "Leader meetings and minutes."
+    },
+    "/troops/{troopId}/proposals/{proposalId}": {
+      "schema": { "$ref": "#/entities/Proposal" },
+      "description": "Troop proposals and voting options."
+    },
+    "/troops/{troopId}/votes/{voteId}": {
+      "schema": { "$ref": "#/entities/Vote" },
+      "description": "Votes cast by troop leaders."
+    },
+    "/troops/{troopId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/Comment" },
+      "description": "Discussion comments on proposals and activities."
+    },
+    "/troops/{troopId}/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "Internal troop chat conversations."
+    },
+    "/troops/{troopId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/Message" },
+      "description": "Internal troop chat messages."
+    },
+    "/troops/{troopId}/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/TaskItem" },
+      "description": "Official troop tasks and approvals."
+    },
+    "/troops/{troopId}/inventory_items/{itemId}": {
+      "schema": { "$ref": "#/entities/InventoryItem" },
+      "description": "Troop equipment inventory."
+    },
+    "/troops/{troopId}/inventory_movements/{movementId}": {
+      "schema": { "$ref": "#/entities/InventoryMovement" },
+      "description": "Inventory loan, return, and stock adjustment history."
+    },
+    "/troops/{troopId}/trips/{tripId}": {
+      "schema": { "$ref": "#/entities/Trip" },
+      "description": "Scout trips and camps."
+    },
+    "/troops/{troopId}/guardian_consents/{consentId}": {
+      "schema": { "$ref": "#/entities/GuardianConsent" },
+      "description": "Guardian consents for trips (general secretary only)."
+    },
+    "/troops/{troopId}/documents/{documentId}": {
+      "schema": { "$ref": "#/entities/DocumentRecord" },
+      "description": "Official troop documents metadata."
+    },
+    "/troops/{troopId}/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/AppNotification" },
+      "description": "In-app notifications per user."
+    },
+    "/troops/{troopId}/notification_prefs/{userId}": {
+      "schema": { "$ref": "#/entities/NotificationPref" },
+      "description": "Notification preferences per user."
+    },
+    "/troops/{troopId}/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable append-only troop audit logs."
+    },
+    "/troops/{troopId}/backup_snapshots/{backupId}": {
+      "schema": { "$ref": "#/entities/BackupSnapshot" },
+      "description": "Troop backup snapshot metadata."
+    }
+  }
+}
